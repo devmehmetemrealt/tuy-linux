@@ -1,0 +1,31 @@
+#!/bin/sh
+# TMO oturumu
+export XDG_CONFIG_DIRS=/etc/tuy/xdg:/etc/xdg
+export XDG_CURRENT_DESKTOP=TMO
+dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_CONFIG_DIRS
+xdg-user-dirs-update
+
+# Çöken bileşeni yeniden başlat (sonsuz döngü olmasın diye en fazla 5 kez)
+keep() {
+  n=0
+  while [ "$n" -lt 5 ]; do
+    "$@" && break
+    n=$((n + 1))
+    sleep 2
+  done
+}
+
+openbox --config-file /etc/tuy/rc.xml &
+WM=$!
+# Tek çekirdekte gölge ve saydamlık kapalı: hız önce gelir
+if [ "$(nproc)" -gt 1 ]; then
+  picom --config /etc/tuy/xdg/picom/tuy.conf &
+  sleep 1
+fi
+lxpolkit &
+tuy-ayarlar --uygula
+keep tuy-masaustu &
+keep tuy-panel &
+tuy-hosgeldin --ilk &
+wait "$WM"
+kill $(jobs -p) 2>/dev/null

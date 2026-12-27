@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""İlk açılışta karşılama ekranı."""
+import os
+import subprocess
+import sys
+sys.path.append("/usr/lib/tuy")
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gtk
+import tuyui
+
+MARK = os.path.expanduser("~/.config/tuy/hosgeldin-gosterildi")
+if sys.argv[1:] == ["--ilk"] and os.path.exists(MARK):
+    sys.exit()
+os.makedirs(os.path.dirname(MARK), exist_ok=True)
+open(MARK, "w").close()
+
+win = Gtk.Window(title="Hoş Geldin", resizable=False, window_position=Gtk.WindowPosition.CENTER)
+tuyui.apply_style(win)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=28)
+win.add(box)
+box.add(Gtk.Image.new_from_file("/usr/share/pixmaps/tuy-logo.png"))
+title = Gtk.Label()
+title.set_markup("<span size='xx-large' weight='bold'>Tüy Linux'a hoş geldin</span>")
+box.add(title)
+box.add(Gtk.Label(label="Tüy kadar hafif. Ctrl+Alt+T ile Uçbirim'i açabilirsin."))
+for text, command in (("Martı ile internete çık", "tuy-marti"), ("Heybe'de dosyalarına bak", "tuy-heybe"),
+                      ("Ayarlar", "tuy-ayarlar"), ("Kiler'den uygulama kur", "tuy-kiler")):
+    button = Gtk.Button(label=text)
+    button.connect("clicked", lambda _, c=command: subprocess.Popen([c]))
+    box.add(button)
+win.connect("destroy", Gtk.main_quit)
+win.show_all()
+Gtk.main()

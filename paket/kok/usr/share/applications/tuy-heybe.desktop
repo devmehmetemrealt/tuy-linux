@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Heybe
+Comment=Dosya yöneticisi
+Exec=tuy-heybe %u
+Icon=system-file-manager
+MimeType=inode/directory;
+Categories=System;FileManager;

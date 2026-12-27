@@ -1,0 +1,16 @@
+Package: tuy-desktop
+Version: 0.6
+Architecture: all
+Maintainer: Tuy Linux <tuy@localhost>
+Section: x11
+Priority: optional
+Depends: xserver-xorg, xserver-xorg-input-libinput, xinit, x11-xserver-utils, x11-xkb-utils, libgl1-mesa-dri,
+ lightdm, lightdm-gtk-greeter, openbox, picom, lxpolkit, pkexec, polkitd, sudo, dbus-user-session, dbus-x11, libpam-systemd,
+ python3, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, gir1.2-wnck-3.0, gir1.2-vte-2.91, gir1.2-webkit2-4.1,
+ glib-networking, ca-certificates, gstreamer1.0-plugins-good, network-manager, wpasupplicant,
+ pipewire, pipewire-pulse, wireplumber, rtkit,
+ papirus-icon-theme, adwaita-icon-theme, librsvg2-common, shared-mime-info, xdg-user-dirs,
+ fonts-inter, fonts-dejavu-core, fonts-noto-color-emoji, locales,
+ plymouth, plymouth-themes, systemd-zram-generator
+Description: TMO, Tuy Masaustu Ortami
+ Tuy Linux masaustu ve uygulamalari.

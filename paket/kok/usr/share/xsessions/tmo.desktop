@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=TMO (Tüy Masaüstü Ortamı)
+Exec=/usr/bin/tuy-session
+Type=Application
+DesktopNames=TMO

@@ -1,0 +1,6 @@
+[Default Applications]
+text/plain=tuy-not.desktop
+inode/directory=tuy-heybe.desktop
+text/html=tuy-marti.desktop
+x-scheme-handler/http=tuy-marti.desktop
+x-scheme-handler/https=tuy-marti.desktop

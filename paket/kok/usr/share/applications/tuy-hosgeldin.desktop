@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Hoş Geldin
+Exec=tuy-hosgeldin
+Icon=/usr/share/pixmaps/tuy-logo.png
+Categories=System;

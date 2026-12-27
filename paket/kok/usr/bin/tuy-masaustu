@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Masaüstü: duvar kâğıdı ve sağ tık menüsü."""
+import os
+import subprocess
+import sys
+sys.path.append("/usr/lib/tuy")
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
+import sistem
+
+DEFAULT = "/usr/share/backgrounds/tuy/gece.png"
+cache = None
+
+def picture(width, height):
+    """Ekranı dolduracak şekilde bir kez ölçekle, sonra sakla."""
+    global cache
+    path = sistem.load().get("duvar", DEFAULT)
+    key = (path, width, height)
+    if not cache or cache[0] != key:
+        try:
+            source = GdkPixbuf.Pixbuf.new_from_file(path)
+        except GLib.Error:
+            source = GdkPixbuf.Pixbuf.new_from_file(DEFAULT)
+        scale = max(width / source.get_width(), height / source.get_height())
+        cache = (key, source.scale_simple(round(source.get_width() * scale),
+                                          round(source.get_height() * scale),
+                                          GdkPixbuf.InterpType.BILINEAR))
+    return cache[1]
+
+def draw(widget, cr):
+    w, h = widget.get_allocated_width(), widget.get_allocated_height()
+    image = picture(w, h)
+    Gdk.cairo_set_source_pixbuf(cr, image, (w - image.get_width()) / 2, (h - image.get_height()) / 2)
+    cr.paint()
+
+def click(_, event):
+    if event.button != 3:
+        return False
+    menu.popup_at_pointer(event)
+    return True
+
+def resize(*_):
+    screen = win.get_screen()
+    win.set_size_request(screen.get_width(), screen.get_height())
+    win.resize(screen.get_width(), screen.get_height())
+
+win = Gtk.Window(title="Masaüstü")
+win.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+win.set_decorated(False)
+area = Gtk.DrawingArea()
+area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+area.connect("draw", draw)
+area.connect("button-press-event", click)
+win.add(area)
+menu = Gtk.Menu()
+for text, command in (("Uçbirim", "tuy-terminal"), ("Heybe", "tuy-heybe"),
+                      ("Manzara", "tuy-duvarkagidi"), ("Ayarlar", "tuy-ayarlar")):
+    item = Gtk.MenuItem(label=text)
+    item.connect("activate", lambda _, c=command: subprocess.Popen([c]))
+    menu.append(item)
+menu.show_all()
+
+os.makedirs(os.path.dirname(sistem.CONFIG), exist_ok=True)
+monitor = Gio.File.new_for_path(os.path.dirname(sistem.CONFIG)).monitor_directory(Gio.FileMonitorFlags.NONE)
+monitor.connect("changed", lambda *_: area.queue_draw())
+win.get_screen().connect("size-changed", resize)
+win.move(0, 0)
+resize()
+win.show_all()
+Gtk.main()

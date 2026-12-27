@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Tüy Ayarlar: ekran, ses, klavye, görünüm."""
+import subprocess
+import sys
+sys.path.append("/usr/lib/tuy")
+import sistem
+
+if sys.argv[1:] == ["--uygula"]:  # oturum açılışında
+    sistem.apply_saved()
+    sys.exit()
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import GLib, Gtk
+import tuyui
+
+def row(title, widget):
+    line = Gtk.Box(spacing=16)
+    line.pack_start(Gtk.Label(label=title, xalign=0, width_chars=14), False, False, 0)
+    line.pack_start(widget, True, True, 0)
+    box.add(line)
+
+def keep_resolution():
+    """Görüntü bozulursa 15 saniye içinde eski haline döner."""
+    d = Gtk.MessageDialog(transient_for=win, modal=True, text="Bu çözünürlük kalsın mı?")
+    d.format_secondary_text("15 saniye içinde onaylamazsan eskisine dönülecek.")
+    d.add_buttons("Geri al", Gtk.ResponseType.NO, "Kalsın", Gtk.ResponseType.YES)
+    timer = GLib.timeout_add_seconds(15, lambda: d.response(Gtk.ResponseType.NO))
+    answer = d.run()
+    if GLib.MainContext.default().find_source_by_id(timer):
+        GLib.source_remove(timer)
+    d.destroy()
+    return answer == Gtk.ResponseType.YES
+
+def resolution_changed(combo):
+    global current
+    mode = combo.get_active_text()
+    if not mode or mode == current:
+        return
+    sistem.set_mode(name, mode)
+    if keep_resolution():
+        current = mode
+        sistem.store("cozunurluk", mode)
+    else:
+        sistem.set_mode(name, current)
+        combo.set_active(modes.index(current))
+
+win = Gtk.Window(title="Ayarlar", default_width=460, resizable=False)
+tuyui.apply_style(win)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=20)
+win.add(box)
+
+name, modes, current = sistem.screen()
+if current:
+    combo = Gtk.ComboBoxText()
+    for mode in modes:
+        combo.append_text(mode)
+    combo.set_active(modes.index(current))
+    combo.connect("changed", resolution_changed)
+    row("Çözünürlük", combo)
+
+sound = sistem.volume()
+if sound:
+    scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+    scale.set_value(sound[0])
+    scale.connect("value-changed", lambda s: sistem.set_volume(s.get_value()))
+    row("Ses", scale)
+else:
+    row("Ses", Gtk.Label(label="Ses aygıtı bulunamadı", xalign=0))
+
+keyboard = Gtk.ComboBoxText()
+for key, text in (("tr", "Türkçe Q"), ("tr:f", "Türkçe F"), ("us", "İngilizce (ABD)")):
+    keyboard.append(key, text)
+keyboard.set_active_id(sistem.load().get("klavye", "tr"))
+keyboard.connect("changed", lambda c: (sistem.set_keyboard(c.get_active_id()),
+                                       sistem.store("klavye", c.get_active_id())))
+row("Klavye", keyboard)
+
+wallpaper = Gtk.Button(label="Duvar kâğıdı seç (Manzara)")
+wallpaper.connect("clicked", lambda _: subprocess.Popen(["tuy-duvarkagidi"]))
+row("Görünüm", wallpaper)
+
+win.connect("destroy", Gtk.main_quit)
+win.show_all()
+Gtk.main()

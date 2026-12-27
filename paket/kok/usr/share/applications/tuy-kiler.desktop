@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kiler
+Comment=Uygulama yöneticisi
+Exec=tuy-kiler
+Icon=system-software-install
+Categories=System;

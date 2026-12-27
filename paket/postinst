@@ -1,0 +1,35 @@
+#!/bin/sh
+set -e
+[ "$1" = configure ] || exit 0
+
+if ! dpkg-divert --list /usr/lib/os-release | grep -q os-release.debian; then
+  dpkg-divert --add --rename --divert /usr/lib/os-release.debian /usr/lib/os-release
+fi
+cat > /usr/lib/os-release <<'EOT'
+PRETTY_NAME="Tüy Linux 0.6"
+NAME="Tüy Linux"
+VERSION_ID="0.6"
+ID=tuy
+ID_LIKE=debian
+VERSION_CODENAME=trixie
+EOT
+printf 'Tüy Linux 0.6 \\n \\l\n\n' > /etc/issue
+
+# Openbox ayarının Tüy kopyası
+cp /etc/xdg/openbox/rc.xml /etc/tuy/rc.xml
+sed -i 's|<bottom>0</bottom>|<bottom>52</bottom>|; s|<name>Clearlooks</name>|<name>Tuy</name>|' /etc/tuy/rc.xml
+sed -i 's|</keyboard>|<keybind key="C-A-t"><action name="Execute"><command>tuy-terminal</command></action></keybind><keybind key="W-e"><action name="Execute"><command>tuy-heybe</command></action></keybind></keyboard>|' /etc/tuy/rc.xml
+
+update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/tuy-terminal 90
+update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/bin/tuy-marti 90
+
+# Kurulumun yazdığı ağ ayarını NetworkManager'a devret (yalnız ilk kurulumda)
+if [ -z "$2" ] && [ -f /etc/network/interfaces ]; then
+  cp /etc/network/interfaces /etc/network/interfaces.tuy-yedek
+  printf 'source /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n' > /etc/network/interfaces
+fi
+
+systemctl set-default graphical.target || true
+plymouth-set-default-theme tuy
+if command -v update-initramfs >/dev/null; then update-initramfs -u; fi
+if [ -e /boot/grub/grub.cfg ]; then update-grub; fi

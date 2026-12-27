@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Heybe: Tüy Linux dosya yöneticisi."""
+import functools
+import os
+import sys
+import threading
+sys.path.append("/usr/lib/tuy")
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
+import tuyui
+from dosya import transfer
+
+HOME = os.path.expanduser("~")
+folder = HOME
+clipboard = None  # (yollar, taşı_mı)
+
+def error(text):
+    d = Gtk.MessageDialog(transient_for=win, message_type=Gtk.MessageType.ERROR,
+                          buttons=Gtk.ButtonsType.CLOSE, text=text)
+    d.run()
+    d.destroy()
+
+@functools.lru_cache(maxsize=256)
+def icon(names):
+    """Aynı simge her dosya için yeniden yüklenmesin."""
+    info = Gtk.IconTheme.get_default().choose_icon(list(names), 48, Gtk.IconLookupFlags.FORCE_SIZE)
+    return info.load_icon() if info else None
+
+def show(path):
+    global folder
+    try:
+        entries = [e for e in os.scandir(path) if hidden.get_active() or not e.name.startswith(".")]
+    except OSError as e:
+        return error(f"Klasör açılamadı: {e.strerror}")
+    folder = os.path.abspath(path)
+    location.set_text(folder)
+    store.clear()
+    for e in sorted(entries, key=lambda e: (not e.is_dir(), e.name.casefold())):
+        if e.is_dir():
+            names = ["folder"]
+        else:
+            kind, _ = Gio.content_type_guess(e.name, None)
+            names = list(Gio.content_type_get_icon(kind).get_names()) + ["text-x-generic"]
+        store.append([icon(tuple(names)), e.name, e.path])
+
+def selected():
+    return [store[p][2] for p in view.get_selected_items()]
+
+def activate(_, tree_path):
+    path = store[tree_path][2]
+    if os.path.isdir(path):
+        return show(path)
+    try:
+        Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), None)
+    except GLib.Error as e:
+        error(f"Açılamadı: {e.message}")
+
+def ask(title, value=""):
+    d = Gtk.Dialog(title=title, transient_for=win, modal=True)
+    d.add_buttons("İptal", Gtk.ResponseType.CANCEL, "Tamam", Gtk.ResponseType.OK)
+    d.set_default_response(Gtk.ResponseType.OK)
+    entry = Gtk.Entry(text=value, activates_default=True, margin=10)
+    d.get_content_area().add(entry)
+    d.show_all()
+    result = entry.get_text().strip() if d.run() == Gtk.ResponseType.OK else ""
+    d.destroy()
+    return "" if "/" in result or result in (".", "..") else result
+
+def new_folder(*_):
+    name = ask("Yeni klasör")
+    if name:
+        try:
+            os.mkdir(os.path.join(folder, name))
+        except OSError as e:
+            error(e.strerror)
+        show(folder)
+
+def rename(*_):
+    for path in selected()[:1]:
+        name = ask("Yeniden adlandır", os.path.basename(path))
+        target = os.path.join(folder, name)
+        if name and target != path:
+            if os.path.lexists(target):
+                error("Bu adda bir öğe zaten var")
+            else:
+                try:
+                    os.rename(path, target)
+                except OSError as e:
+                    error(e.strerror)
+                show(folder)
+
+def trash(*_):
+    for path in selected():
+        try:
+            Gio.File.new_for_path(path).trash(None)
+        except GLib.Error as e:
+            error(f"Çöpe taşınamadı: {e.message}")
+    show(folder)
+
+def copy(move=False):
+    global clipboard
+    if selected():
+        clipboard = (selected(), move)
+        status.set_text(f"{len(clipboard[0])} öğe {'kesildi' if move else 'kopyalandı'}")
+
+def paste(*_):
+    global clipboard
+    if not clipboard or not toolbar.get_sensitive():
+        return
+    paths, move = clipboard
+    target = folder
+    if move:
+        clipboard = None
+    toolbar.set_sensitive(False)
+    status.set_text("Aktarılıyor…")
+
+    def done(problems):
+        toolbar.set_sensitive(True)
+        status.set_text("Tamam")
+        show(folder)
+        if problems:
+            error("\n".join(problems[:5]))
+
+    def work():
+        problems = []
+        for path in paths:
+            try:
+                transfer(path, target, move)
+            except (OSError, ValueError) as e:
+                problems.append(str(e))
+        GLib.idle_add(done, problems)
+
+    threading.Thread(target=work).start()
+
+def key(_, event):
+    if location.has_focus():
+        return False
+    name = Gdk.keyval_name(event.keyval)
+    if event.state & Gdk.ModifierType.CONTROL_MASK:
+        action = {"c": copy, "x": lambda: copy(True), "v": paste}.get(name)
+    else:
+        action = {"Delete": trash, "F2": rename, "F5": lambda: show(folder),
+                  "BackSpace": lambda: show(os.path.dirname(folder))}.get(name)
+    if action:
+        action()
+    return bool(action)
+
+win = Gtk.Window(title="Heybe", default_width=820, default_height=520)
+tuyui.apply_style(win)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=8)
+win.add(box)
+toolbar = Gtk.Box(spacing=6)
+box.pack_start(toolbar, False, False, 0)
+for text, action in (("↑", lambda *_: show(os.path.dirname(folder))), ("Ev", lambda *_: show(HOME)),
+                     ("Yeni klasör", new_folder), ("Kopyala", lambda *_: copy()),
+                     ("Kes", lambda *_: copy(True)), ("Yapıştır", paste),
+                     ("Adlandır", rename), ("Çöpe at", trash)):
+    button = Gtk.Button(label=text)
+    button.connect("clicked", action)
+    toolbar.pack_start(button, False, False, 0)
+hidden = Gtk.CheckButton(label="Gizli")
+hidden.connect("toggled", lambda _: show(folder))
+toolbar.pack_end(hidden, False, False, 0)
+location = Gtk.Entry()
+location.connect("activate", lambda e: show(os.path.expanduser(e.get_text())))
+box.pack_start(location, False, False, 0)
+store = Gtk.ListStore(GdkPixbuf.Pixbuf, str, str)
+view = Gtk.IconView(model=store, pixbuf_column=0, text_column=1, item_width=96)
+view.set_selection_mode(Gtk.SelectionMode.MULTIPLE)
+view.connect("item-activated", activate)
+scroll = Gtk.ScrolledWindow()
+scroll.add(view)
+box.pack_start(scroll, True, True, 0)
+status = Gtk.Label(xalign=0)
+box.pack_start(status, False, False, 0)
+win.connect("key-press-event", key)
+win.connect("destroy", Gtk.main_quit)
+win.show_all()
+start = sys.argv[1] if len(sys.argv) > 1 else HOME
+if start.startswith("file://"):
+    start = Gio.File.new_for_uri(start).get_path()
+show(start)
+Gtk.main()

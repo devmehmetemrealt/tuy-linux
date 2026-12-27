@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kalem
+Exec=tuy-not %f
+Icon=accessories-text-editor
+MimeType=text/plain;
+Categories=Utility;TextEditor;

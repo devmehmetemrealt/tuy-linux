@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""TMO paneli: uygulama menüsü, görev çubuğu, saat."""
+import subprocess
+import sys
+import threading
+import time
+sys.path.append("/usr/lib/tuy")
+import sistem
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("Wnck", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Wnck
+
+HEIGHT = 36
+# Sistem bileşenlerinin menüde işi yok
+HIDDEN = ("picom", "compton", "openbox", "obconf", "lightdm", "vim", "python3")
+MARGIN = 8
+CSS = b"""
+* { font-family: Inter, sans-serif; }
+#panel, #menu { background: transparent; }
+#bar, #card { background: rgba(23, 28, 38, 0.94); border-radius: 14px; }
+#panel button, #menu button { background: none; border: none; box-shadow: none; text-shadow: none; color: #eef2f7; border-radius: 10px; padding: 0 10px; }
+#panel button:hover, #menu button:hover { background: #33405a; }
+#panel label, #menu label { color: #eef2f7; }
+#menu entry { background: #252c3a; color: #eef2f7; border: 1px solid #33405a; border-radius: 12px; padding: 8px; box-shadow: none; }
+#menu scrolledwindow, #menu viewport, #menu flowbox { background: transparent; border: none; }
+#menu flowboxchild { border-radius: 12px; padding: 4px; }
+#menu flowboxchild:hover, #menu flowboxchild:selected { background: #33405a; }
+"""
+
+
+def transparent(window):
+    screen = window.get_screen()
+    visual = screen.get_rgba_visual()
+    if visual and screen.is_composited():
+        window.set_visual(visual)
+
+
+class Panel(Gtk.Window):
+    def __init__(self):
+        super().__init__(name="panel")
+        transparent(self)
+        self.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        self.set_decorated(False)
+        self.stick()
+        self.menu = None
+
+        box = Gtk.Box(spacing=4, name="bar")
+        self.add(box)
+
+        start = Gtk.Button(label="🪶 Tüy")
+        start.connect("clicked", self.open_menu)
+        box.pack_start(start, False, False, 0)
+
+        self.tasks = Gtk.Box(spacing=2)
+        box.pack_start(self.tasks, True, True, 0)
+
+        self.clock = Gtk.Label()
+        box.pack_end(self.clock, False, False, 12)
+        self.tick()
+        GLib.timeout_add_seconds(1, self.tick)
+
+        net = Gtk.Button(label="🌐 Ağ")
+        net.connect("clicked", lambda _: subprocess.Popen(["tuy-ag"]))
+        box.pack_end(net, False, False, 0)
+
+        # Ses: tıkla sustur, tekerlekle değiştir
+        self.sound = Gtk.Button(no_show_all=True)
+        self.sound.add_events(Gdk.EventMask.SCROLL_MASK)
+        self.sound.connect("clicked", lambda _: (sistem.toggle_mute(), self.status()))
+        self.sound.connect("scroll-event", self.scroll_volume)
+        box.pack_end(self.sound, False, False, 0)
+        self.power = Gtk.Label(no_show_all=True)
+        box.pack_end(self.power, False, False, 6)
+        self.status()
+        GLib.timeout_add_seconds(5, self.status)
+
+        self.screen = Wnck.Screen.get_default()
+        for signal in ("window-opened", "window-closed", "active-workspace-changed"):
+            self.screen.connect(signal, lambda *_: GLib.idle_add(self.refresh_tasks))
+
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        area = self.area = monitor.get_geometry()
+        self.set_size_request(area.width - 2 * MARGIN, HEIGHT)
+        self.move(area.x + MARGIN, area.y + area.height - HEIGHT - MARGIN)
+
+    def tick(self):
+        self.clock.set_text(time.strftime("%H:%M  %d.%m.%Y"))
+        return True
+
+    def status(self):
+        def show(sound, battery):
+            if sound:
+                self.sound.set_label("🔇" if sound[1] else f"🔊 %{sound[0]}")
+                self.sound.show()
+            if battery:
+                self.power.set_text(f"{'⚡' if battery[1] else '🔋'} %{battery[0]}")
+                self.power.show()
+
+        # wpctl yavaş kalırsa panel donmasın
+        threading.Thread(target=lambda: GLib.idle_add(show, sistem.volume(), sistem.battery()),
+                         daemon=True).start()
+        return True
+
+    def scroll_volume(self, _, event):
+        sound = sistem.volume()
+        step = {Gdk.ScrollDirection.UP: 5, Gdk.ScrollDirection.DOWN: -5}.get(event.direction)
+        if sound and step:
+            sistem.set_volume(sound[0] + step)
+            self.status()
+
+    def refresh_tasks(self):
+        for child in self.tasks.get_children():
+            child.destroy()
+        for win in self.screen.get_windows():
+            if win.is_skip_tasklist():
+                continue
+            label = Gtk.Label(label=win.get_name())
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.set_max_width_chars(20)
+            button = Gtk.Button()
+            button.add(label)
+            button.connect("clicked", lambda _, w=win: w.activate(Gtk.get_current_event_time()))
+            win.connect("name-changed", lambda w, l=label: l.set_text(w.get_name()))
+            self.tasks.pack_start(button, False, False, 0)
+        self.tasks.show_all()
+        return False
+
+    def open_menu(self, button):
+        if self.menu:
+            self.menu.destroy()
+            return
+        win = self.menu = Gtk.Window(name="menu")
+        win.set_decorated(False)
+        win.set_skip_taskbar_hint(True)
+        win.set_keep_above(True)
+        win.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+        transparent(win)
+        win.set_default_size(460, 480)
+        card = Gtk.Box(name="card")
+        win.add(card)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=12)
+        card.pack_start(box, True, True, 0)
+        search = Gtk.SearchEntry(placeholder_text="Uygulama ara…")
+        box.pack_start(search, False, False, 0)
+        apps = Gtk.FlowBox(min_children_per_line=4, max_children_per_line=4, homogeneous=True,
+                           valign=Gtk.Align.START, activate_on_single_click=True)
+        scroll = Gtk.ScrolledWindow()
+        scroll.add(apps)
+        box.pack_start(scroll, True, True, 0)
+
+        for app in sorted((a for a in Gio.AppInfo.get_all()
+                           if a.should_show() and not (a.get_id() or "").startswith(HIDDEN)),
+                          key=lambda a: a.get_display_name().casefold()):
+            row = Gtk.FlowBoxChild()
+            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=4)
+            icon = Gtk.Image(pixel_size=40)
+            if app.get_icon():
+                icon.set_from_gicon(app.get_icon(), Gtk.IconSize.DIALOG)
+            tile.pack_start(icon, False, False, 0)
+            tile.pack_start(Gtk.Label(label=app.get_display_name(), ellipsize=Pango.EllipsizeMode.END,
+                                      max_width_chars=11), False, False, 0)
+            row.add(tile)
+            row.set_tooltip_text(app.get_display_name())
+            row.app = app
+            apps.add(row)
+
+        def matches(row):
+            return search.get_text().casefold() in row.app.get_display_name().casefold()
+
+        def launch(row):
+            row.app.launch([], None)
+            win.destroy()
+
+        def first(*_):
+            found = [r for r in apps.get_children() if matches(r)]
+            if found:
+                launch(found[0])
+
+        apps.set_filter_func(matches)
+        apps.connect("child-activated", lambda _, row: launch(row))
+        search.connect("search-changed", lambda _: apps.invalidate_filter())
+        search.connect("activate", first)
+
+        power = Gtk.Box(homogeneous=True, spacing=4)
+        for text, command in (("Çıkış", ["openbox", "--exit"]),
+                              ("Yeniden başlat", ["systemctl", "reboot"]),
+                              ("Kapat", ["systemctl", "poweroff"])):
+            item = Gtk.Button(label=text)
+            item.connect("clicked", lambda _, c=command: subprocess.Popen(c))
+            power.pack_start(item, True, True, 0)
+        box.pack_start(power, False, False, 0)
+
+        win.connect("key-press-event",
+                    lambda w, e: w.destroy() if e.keyval == Gdk.KEY_Escape else False)
+        win.connect("focus-out-event", lambda w, e: GLib.idle_add(w.destroy) and False)
+        win.connect("destroy", lambda _: setattr(self, "menu", None))
+        area = self.area
+        win.move(area.x + MARGIN, area.y + area.height - HEIGHT - 2 * MARGIN - 480)
+        win.show_all()
+        win.present()
+        search.grab_focus()
+
+
+css = Gtk.CssProvider()
+if not Gdk.Screen.get_default().is_composited():
+    CSS += b"#bar, #card { border-radius: 0; }"
+css.load_from_data(CSS)
+Gtk.StyleContext.add_provider_for_screen(
+    Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+panel = Panel()
+panel.connect("destroy", Gtk.main_quit)
+panel.show_all()
+Gtk.main()

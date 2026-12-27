@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Ağ: kablolu durum ve Wi-Fi bağlantısı."""
+import subprocess
+import sys
+import threading
+sys.path.append("/usr/lib/tuy")
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import GLib, Gtk
+import tuyui
+from ag import networks
+
+def nmcli(*args, text=None):
+    try:
+        r = subprocess.run(["nmcli", *args], input=text, capture_output=True, text=True, timeout=45)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+    return r.returncode, r.stdout if r.returncode == 0 else r.stderr or r.stdout
+
+def background(job, done):
+    refresh_button.set_sensitive(False)
+    threading.Thread(target=lambda: GLib.idle_add(done, job()), daemon=True).start()
+
+def show(result):
+    devices, wifi = result
+    refresh_button.set_sensitive(True)
+    for row in listing.get_children():
+        row.destroy()
+    wired = any(":ethernet:connected" in line for line in devices[1].splitlines())
+    status.set_text("Kablolu ağ bağlı" if wired else "Kablolu bağlantı yok")
+    found = networks(wifi[1]) if wifi[0] == 0 else []
+    if not found:
+        listing.add(Gtk.Label(label="Wi-Fi ağı bulunamadı", margin=10))
+    for active, name, signal, secure in found:
+        text = f"{'✓ ' if active else ''}{name}   %{signal}{'  🔒' if secure else ''}"
+        button = Gtk.Button(label=text)
+        button.connect("clicked", connect, name, secure)
+        listing.add(button)
+    listing.show_all()
+
+def refresh(*_):
+    background(lambda: (nmcli("-t", "-f", "DEVICE,TYPE,STATE", "device"),
+                        nmcli("-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list")), show)
+
+def ask_password(name):
+    d = Gtk.Dialog(title=name, transient_for=win, modal=True)
+    d.add_buttons("İptal", Gtk.ResponseType.CANCEL, "Bağlan", Gtk.ResponseType.OK)
+    d.set_default_response(Gtk.ResponseType.OK)
+    entry = Gtk.Entry(visibility=False, activates_default=True, margin=12, placeholder_text="Wi-Fi şifresi")
+    d.get_content_area().add(entry)
+    d.show_all()
+    value = entry.get_text() if d.run() == Gtk.ResponseType.OK else None
+    d.destroy()
+    return value
+
+def connect(_, name, secure):
+    status.set_text(f"{name} ağına bağlanılıyor…")
+
+    def done(result):
+        refresh_button.set_sensitive(True)
+        if result[0] == 0:
+            return refresh()
+        password = ask_password(name) if secure else None
+        if password:
+            # şifre komut satırında görünmesin diye girişten veriliyor
+            background(lambda: nmcli("--ask", "device", "wifi", "connect", name, text=password + "\n"),
+                       finished)
+        else:
+            status.set_text("Bağlanılamadı")
+
+    def finished(result):
+        refresh_button.set_sensitive(True)
+        if result[0] == 0:
+            refresh()
+        else:
+            status.set_text("Bağlanılamadı: şifreyi kontrol et")
+
+    background(lambda: nmcli("device", "wifi", "connect", name), done)
+
+win = Gtk.Window(title="Ağ", default_width=380, default_height=420)
+tuyui.apply_style(win)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12)
+win.add(box)
+status = Gtk.Label(xalign=0, wrap=True)
+box.pack_start(status, False, False, 0)
+listing = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+scroll = Gtk.ScrolledWindow()
+scroll.add(listing)
+box.pack_start(scroll, True, True, 0)
+refresh_button = Gtk.Button(label="Yenile")
+refresh_button.connect("clicked", refresh)
+box.pack_start(refresh_button, False, False, 0)
+win.connect("destroy", Gtk.main_quit)
+win.show_all()
+refresh()
+Gtk.main()

@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Tüy Not: sade metin editörü."""
+import os
+import sys
+sys.path.append("/usr/lib/tuy")
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gtk
+import tuyui
+
+path = None
+
+def error(text):
+    d = Gtk.MessageDialog(transient_for=win, message_type=Gtk.MessageType.ERROR,
+                          buttons=Gtk.ButtonsType.CLOSE, text=text)
+    d.run()
+    d.destroy()
+
+def title():
+    mark = "● " if buf.get_modified() else ""
+    bar.set_title(mark + (os.path.basename(path) if path else "Adsız"))
+
+def choose(save):
+    d = Gtk.FileChooserDialog(
+        title="Kaydet" if save else "Aç", transient_for=win,
+        action=Gtk.FileChooserAction.SAVE if save else Gtk.FileChooserAction.OPEN)
+    d.add_buttons("İptal", Gtk.ResponseType.CANCEL, "Tamam", Gtk.ResponseType.OK)
+    d.set_do_overwrite_confirmation(True)
+    name = d.get_filename() if d.run() == Gtk.ResponseType.OK else None
+    d.destroy()
+    return name
+
+def load(name):
+    global path
+    try:
+        text = ""
+        if os.path.exists(name):
+            with open(name, encoding="utf-8", newline="") as f:
+                text = f.read()
+    except (OSError, UnicodeDecodeError) as e:
+        return error(f"Dosya açılamadı: {e}")
+    path = name
+    buf.set_text(text)
+    buf.set_modified(False)
+    title()
+
+def save(*_):
+    global path
+    name = path or choose(True)
+    if not name:
+        return False
+    try:
+        with open(name, "w", encoding="utf-8", newline="") as f:
+            f.write(buf.get_text(*buf.get_bounds(), True))
+    except OSError as e:
+        error(f"Kaydedilemedi: {e}")
+        return False
+    path = name
+    buf.set_modified(False)
+    title()
+    return True
+
+def safe_to_discard():
+    if not buf.get_modified():
+        return True
+    d = Gtk.MessageDialog(transient_for=win, text="Değişiklikler kaydedilsin mi?")
+    d.add_buttons("Kaydetme", Gtk.ResponseType.NO, "İptal", Gtk.ResponseType.CANCEL,
+                  "Kaydet", Gtk.ResponseType.YES)
+    answer = d.run()
+    d.destroy()
+    if answer == Gtk.ResponseType.YES:
+        return save()
+    return answer == Gtk.ResponseType.NO
+
+def new(*_):
+    global path
+    if safe_to_discard():
+        path = None
+        buf.set_text("")
+        buf.set_modified(False)
+        title()
+
+def open_file(*_):
+    if safe_to_discard():
+        name = choose(False)
+        if name:
+            load(name)
+
+def key(_, event):
+    if event.state & Gdk.ModifierType.CONTROL_MASK:
+        action = {"n": new, "o": open_file, "s": save}.get(Gdk.keyval_name(event.keyval))
+        if action:
+            action()
+            return True
+    return False
+
+win = Gtk.Window(default_width=700, default_height=480)
+tuyui.apply_style(win)
+bar = Gtk.HeaderBar(show_close_button=True)
+win.set_titlebar(bar)
+for text, action in (("Yeni", new), ("Aç", open_file), ("Kaydet", save)):
+    button = Gtk.Button(label=text)
+    button.connect("clicked", action)
+    bar.pack_start(button)
+view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=16, right_margin=16, top_margin=12)
+buf = view.get_buffer()
+buf.connect("modified-changed", lambda _: title())
+scroll = Gtk.ScrolledWindow()
+scroll.add(view)
+win.add(scroll)
+win.connect("key-press-event", key)
+win.connect("delete-event", lambda *_: not safe_to_discard())
+win.connect("destroy", Gtk.main_quit)
+title()
+win.show_all()
+if len(sys.argv) > 1:
+    load(os.path.abspath(sys.argv[1]))
+Gtk.main()

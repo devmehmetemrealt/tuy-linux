@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Tuy Linux
+Description=Tüy Linux açılış ekranı
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/tuy
+ScriptFile=/usr/share/plymouth/themes/tuy/tuy.script

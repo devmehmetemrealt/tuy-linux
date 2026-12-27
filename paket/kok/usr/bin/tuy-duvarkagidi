@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Tüy duvar kâğıdı seçici."""
+import pathlib
+import sys
+sys.path.append("/usr/lib/tuy")
+import sistem
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, Gtk
+
+win = Gtk.Window(title="Manzara", default_width=640, default_height=300)
+flow = Gtk.FlowBox(margin=10, column_spacing=10, row_spacing=10, valign=Gtk.Align.START)
+for path in sorted(pathlib.Path("/usr/share/backgrounds/tuy").glob("*.png")):
+    pix = GdkPixbuf.Pixbuf.new_from_file_at_size(str(path), 192, 108)
+    button = Gtk.Button(image=Gtk.Image.new_from_pixbuf(pix), tooltip_text=path.stem)
+    button.connect("clicked", lambda _, p=str(path): sistem.store("duvar", p))
+    flow.add(button)
+scroll = Gtk.ScrolledWindow()
+scroll.add(flow)
+win.add(scroll)
+win.connect("destroy", Gtk.main_quit)
+win.show_all()
+Gtk.main()

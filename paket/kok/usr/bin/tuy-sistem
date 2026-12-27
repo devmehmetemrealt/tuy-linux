@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Tüy Sistem: sürüm, bellek ve disk bilgisi."""
+import os
+import sys
+sys.path.append("/usr/lib/tuy")
+import platform
+import shutil
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk
+import tuyui
+
+def memory():
+    with open("/proc/meminfo") as f:
+        info = {line.split(":")[0]: int(line.split()[1]) for line in f}
+    total = info["MemTotal"]
+    return total - info["MemAvailable"], total
+
+def refresh():
+    used, total = memory()
+    ram.set_fraction(used / total)
+    ram.set_text(f"Bellek: {used / 1048576:.1f} / {total / 1048576:.1f} GiB")
+    return True
+
+win = Gtk.Window(title="Nabız", default_width=360, resizable=False)
+tuyui.apply_style(win)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=20)
+win.add(box)
+box.add(Gtk.Image.new_from_file("/usr/share/pixmaps/tuy-logo.png"))
+title = Gtk.Label()
+title.set_markup("<span size='x-large' weight='bold'>Tüy Linux 0.6</span>")
+box.add(title)
+box.add(Gtk.Label(label=f"Çekirdek {platform.release()}  •  {os.cpu_count()} işlemci"))
+ram = Gtk.ProgressBar(show_text=True)
+box.add(ram)
+disk = shutil.disk_usage("/")
+bar = Gtk.ProgressBar(show_text=True, fraction=disk.used / disk.total,
+                      text=f"Disk: {disk.used / 2**30:.1f} / {disk.total / 2**30:.1f} GiB")
+box.add(bar)
+box.add(Gtk.Label(label="Debian tabanlıdır."))
+refresh()
+GLib.timeout_add_seconds(2, refresh)
+win.connect("destroy", Gtk.main_quit)
+win.show_all()
+Gtk.main()

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Martı
+Comment=Web tarayıcı
+Exec=tuy-marti %u
+Icon=web-browser
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+Categories=Network;WebBrowser;

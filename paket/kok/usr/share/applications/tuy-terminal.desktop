@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Uçbirim
+Exec=tuy-terminal
+Icon=utilities-terminal
+Categories=System;TerminalEmulator;
