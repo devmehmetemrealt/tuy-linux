@@ -1,0 +1,39 @@
+name: Tüy Linux ISO
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Araçlar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso cpio python3-pil fonts-dejavu-core
+      - name: Tüy paketi
+        run: bash paket/yap.sh
+      - name: Debian 13 üzerinde deneme
+        run: docker run --rm -v "$PWD:/tuy" -w /tuy debian:trixie bash test/duman.sh
+      - name: Debian netinst indir ve doğrula
+        run: |
+          URL=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
+          curl -fsSLO "$URL/SHA256SUMS"
+          ISO=$(grep -oE 'debian-13\.[0-9.]+-amd64-netinst\.iso' SHA256SUMS | head -n1)
+          curl -fSLo "$ISO" "$URL/$ISO"
+          grep " $ISO\$" SHA256SUMS | sha256sum -c -
+          mv "$ISO" netinst.iso
+      - name: Tüy ISO
+        run: |
+          bash iso/donustur.sh netinst.iso tuy-linux-0.6-amd64.iso
+          sha256sum tuy-linux-0.6-amd64.iso > tuy-linux-0.6-amd64.iso.sha256
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tuy-linux-iso
+          path: tuy-linux-0.6-amd64.iso*
+          compression-level: 0
+          retention-days: 14
